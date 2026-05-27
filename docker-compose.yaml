@@ -1,0 +1,139 @@
+services:
+  echo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        GO_VERSION: ${GO_VERSION:-1.26.3}
+    image: echo:local
+    container_name: echo-bot
+    restart: unless-stopped
+    depends_on:
+      echo-migrate:
+        condition: service_completed_successfully
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      # --- 数据库 ---
+      ECHO_DATABASE_HOST: ${ECHO_DATABASE_HOST:-pgvector-postgres}
+      ECHO_DATABASE_PORT: 5432
+      ECHO_DATABASE_USER: user
+      ECHO_DATABASE_PASSWORD: password
+      ECHO_DATABASE_DBNAME: echo
+      ECHO_DATABASE_SSLMODE: disable
+      # --- 多租户 ---
+      ECHO_TENANT_ID: ${ECHO_TENANT_ID:-1}
+      # --- 向量化 ---
+      ECHO_EMBEDDING_PROVIDER: ${ECHO_EMBEDDING_PROVIDER:-openai}
+      ECHO_EMBEDDING_MODEL: ${ECHO_EMBEDDING_MODEL:-text-embedding-3-small}
+      ECHO_EMBEDDING_BASE_URL: ${ECHO_EMBEDDING_BASE_URL:-}
+      ECHO_EMBEDDING_ENDPOINT_URL: ${ECHO_EMBEDDING_ENDPOINT_URL:-}
+      ECHO_EMBEDDING_API_KEY: ${ECHO_EMBEDDING_API_KEY:-}
+      ECHO_EMBEDDING_DIMENSION: ${ECHO_EMBEDDING_DIMENSION:-1536}
+      ECHO_EMBEDDING_INSTRUCTIONS: ${ECHO_EMBEDDING_INSTRUCTIONS:-}
+      # --- LLM ---
+      ECHO_LLM_PROVIDER: ${ECHO_LLM_PROVIDER:-openai}
+      ECHO_LLM_MODEL: ${ECHO_LLM_MODEL:-gpt-4o-mini}
+      ECHO_LLM_BASE_URL: ${ECHO_LLM_BASE_URL:-}
+      ECHO_LLM_API_KEY: ${ECHO_LLM_API_KEY:-}
+      ECHO_LLM_TEMPERATURE: ${ECHO_LLM_TEMPERATURE:-0.7}
+      ECHO_LLM_MAX_TOKENS: ${ECHO_LLM_MAX_TOKENS:-2048}
+      # --- 附件存储 ---
+      ECHO_STORAGE_ENABLED: "true"
+      ECHO_STORAGE_PROVIDER: seaweedfs
+      ECHO_STORAGE_SEAWEEDFS_FILER_URL: http://seaweedfs:8888
+      ECHO_STORAGE_SEAWEEDFS_PUBLIC_URL: ${ECHO_STORAGE_SEAWEEDFS_PUBLIC_URL:-}
+      ECHO_STORAGE_SEAWEEDFS_ROOT: /echo
+      ECHO_STORAGE_SEAWEEDFS_COLLECTION: echo
+      # --- AIM Bot ---
+      ECHO_BOT_ENABLED: "true"
+      ECHO_BOT_API_BASE_URL: ${ECHO_BOT_API_BASE_URL:-http://host.docker.internal:28888}
+      ECHO_BOT_TOKEN: ${ECHO_BOT_TOKEN:-}
+      ECHO_BOT_WEBHOOK_LISTEN_ADDR: :9000
+      ECHO_BOT_WEBHOOK_PATH: /aim/webhook
+      ECHO_BOT_WEBHOOK_SECRET: ${ECHO_BOT_WEBHOOK_SECRET:-}
+      ECHO_BOT_WEBHOOK_URL: ${ECHO_BOT_WEBHOOK_URL:-}
+      ECHO_BOT_RAG_TOP_K: ${ECHO_BOT_RAG_TOP_K:-5}
+      ECHO_BOT_UPLOAD_SESSION_TTL_MINUTES: ${ECHO_BOT_UPLOAD_SESSION_TTL_MINUTES:-30}
+    ports:
+      - "9000:9000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "localhost:host-gateway"
+    networks:
+      - default
+      - aim_shared
+      - aim_runtime
+  echo-migrate:
+    image: pgvector/pgvector:pg16
+    container_name: echo-migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: password
+    volumes:
+      - ./docker/postgres/init:/migrations:ro
+    command:
+      - sh
+      - -c
+      - |
+        psql -h postgres -U user -d postgres -f /migrations/00-create-echo-database.sql
+        psql -h postgres -U user -d echo -f /migrations/02-add-tags.sql
+        psql -h postgres -U user -d echo -f /migrations/03-add-document-analysis-and-fts.sql
+        psql -h postgres -U user -d echo -f /migrations/04-add-attachments.sql
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: pgvector-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: echo
+      TZ: Asia/Shanghai
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgvector_data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    container_name: seaweedfs
+    restart: unless-stopped
+    ports:
+      - "28888:8888"   # filer HTTP
+      - "18333:8333"   # volume gRPC
+    command:
+      - server
+      - -filer
+      - -volume.max=10
+      - -master.volumeSizeLimitMB=100
+      - -master.volumePreallocate
+    volumes:
+      - seaweedfs_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8888/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  pgvector_data:
+  seaweedfs_data:
+
+networks:
+  aim_shared:
+    external: true
+  aim_runtime:
+    external: true
+    name: ${AIM_DOCKER_NETWORK:-aim_aim-network}
