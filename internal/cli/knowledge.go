@@ -2,8 +2,10 @@ package cli
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -31,7 +33,7 @@ func newKnowledgeListCmd() *cobra.Command {
 		Short: "列出所有知识文档",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			tenantID := app.Config.Tenant.ID
-			svc := knowledge.NewService(app.Store)
+			svc := knowledge.NewService(app.Store, app.BlobStore)
 
 			docs, err := svc.List(cmd.Context(), tenantID)
 			if err != nil {
@@ -44,10 +46,14 @@ func newKnowledgeListCmd() *cobra.Command {
 			}
 
 			cmd.Printf("📚 共 %d 篇文档：\n\n", len(docs))
-			cmd.Println("  ID    | 类型   | 知识块 | 标题")
-			cmd.Println("  ------|--------|--------|------")
+			cmd.Println("  ID    | 类型       | 知识块 | 标签               | 标题")
+			cmd.Println("  ------|------------|--------|--------------------|------")
 			for _, d := range docs {
-				cmd.Printf("  %-5d | %-6s | %-6d | %s\n", d.ID, d.SourceType, d.ChunkCount, d.Title)
+				tagStr := strings.Join(d.Tags, ",")
+				if tagStr == "" {
+					tagStr = "-"
+				}
+				cmd.Printf("  %-5d | %-10s | %-6d | %-18s | %s\n", d.ID, d.DocumentType, d.ChunkCount, tagStr, d.Title)
 			}
 
 			return nil
@@ -67,7 +73,7 @@ func newKnowledgeShowCmd() *cobra.Command {
 			}
 
 			tenantID := app.Config.Tenant.ID
-			svc := knowledge.NewService(app.Store)
+			svc := knowledge.NewService(app.Store, app.BlobStore)
 
 			doc, err := svc.Get(cmd.Context(), id, tenantID)
 			if err != nil {
@@ -78,9 +84,34 @@ func newKnowledgeShowCmd() *cobra.Command {
 			cmd.Printf("  ID:       %d\n", doc.ID)
 			cmd.Printf("  标题:     %s\n", doc.Title)
 			cmd.Printf("  类型:     %s\n", doc.SourceType)
+			cmd.Printf("  文档类型: %s\n", doc.DocumentType)
+			cmd.Printf("  语言:     %s\n", doc.Language)
 			cmd.Printf("  来源:     %s\n", doc.SourcePath)
 			cmd.Printf("  知识块:   %d\n", doc.ChunkCount)
 			cmd.Printf("  校验和:   %s\n", doc.Checksum)
+			tagStr := strings.Join(doc.Tags, ", ")
+			if tagStr == "" {
+				tagStr = "(无)"
+			}
+			cmd.Printf("  标签:     %s\n", tagStr)
+			if doc.Description != "" {
+				cmd.Printf("  描述:     %s\n", doc.Description)
+			}
+			if doc.Summary != "" {
+				cmd.Printf("  摘要:     %s\n", doc.Summary)
+			}
+			if doc.AttachmentPath != "" {
+				cmd.Printf("  附件对象: %s\n", doc.AttachmentPath)
+				if doc.AttachmentURL != "" {
+					cmd.Printf("  附件 URL: %s\n", doc.AttachmentURL)
+				}
+				if doc.AttachmentContentType != "" {
+					cmd.Printf("  附件类型: %s\n", doc.AttachmentContentType)
+				}
+				if doc.AttachmentSizeBytes > 0 {
+					cmd.Printf("  附件大小: %d bytes\n", doc.AttachmentSizeBytes)
+				}
+			}
 			cmd.Printf("  创建时间: %s\n", doc.CreatedAt.Format("2006-01-02 15:04:05"))
 			cmd.Printf("  更新时间: %s\n", doc.UpdatedAt.Format("2006-01-02 15:04:05"))
 
@@ -101,10 +132,10 @@ func newKnowledgeDeleteCmd() *cobra.Command {
 			}
 
 			tenantID := app.Config.Tenant.ID
-			svc := knowledge.NewService(app.Store)
+			svc := knowledge.NewService(app.Store, app.BlobStore)
 
 			if err := svc.Delete(cmd.Context(), id, tenantID); err != nil {
-				if err == sql.ErrNoRows {
+				if errors.Is(err, sql.ErrNoRows) {
 					cmd.Printf("❌ 文档 %d 不存在\n", id)
 					return nil
 				}

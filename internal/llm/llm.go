@@ -4,7 +4,7 @@ import "context"
 
 // Message 聊天消息
 type Message struct {
-	Role    string `json:"role"`    // system / user / assistant
+	Role    string `json:"role"` // system / user / assistant
 	Content string `json:"content"`
 }
 

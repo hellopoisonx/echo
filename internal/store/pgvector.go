@@ -28,6 +28,7 @@ var migrationAttachmentsSQL string
 
 //go:embed migration/005_bot_user_tenants.sql
 var migrationBotUserTenantsSQL string
+
 const hnswMaxDimensions = 2000
 
 // PgVectorStore 基于 pgx + pgvector 的存储实现
@@ -81,7 +82,6 @@ func (s *PgVectorStore) Init(ctx context.Context) error {
 
 	return nil
 }
-
 
 func vectorIndexSQL(dim int) string {
 	if dim > hnswMaxDimensions {

@@ -138,8 +138,9 @@ ECHO_BOT_RAG_TOP_K=5
 ECHO_BOT_UPLOAD_SESSION_TTL_MINUTES=30
 
 ECHO_STORAGE_ENABLED=true              # Bot 文件上传建议启用 SeaweedFS
-ECHO_STORAGE_ENABLED=true              # Bot 文件上传建议启用 SeaweedFS
+ECHO_STORAGE_PROVIDER=seaweedfs
 ECHO_STORAGE_SEAWEEDFS_FILER_URL=http://localhost:8888
+ECHO_STORAGE_SEAWEEDFS_PUBLIC_URL=
 ECHO_STORAGE_SEAWEEDFS_ROOT=/echo
 ECHO_STORAGE_SEAWEEDFS_COLLECTION=echo
 ```
@@ -202,6 +203,8 @@ Webhook 地址：`http://<docker-host>:9000/aim/webhook`。
 
 - PostgreSQL 17+（需安装 pgvector 扩展）
 - OpenAI API Key 或 Ollama 服务
+- SeaweedFS（可选；启用 Bot 附件/原始文件对象存储时需要）
+- AIM Gateway（可选；启用 AIM Bot webhook 服务时需要）
 
 ## 项目结构
 
@@ -209,17 +212,20 @@ Webhook 地址：`http://<docker-host>:9000/aim/webhook`。
 echo/
 ├── cmd/echo/main.go           # CLI 入口
 ├── internal/
+│   ├── analyzer/              # LLM 文档/查询分析
+│   ├── blob/                  # SeaweedFS 原始附件对象存储
+│   ├── bot/webhook/           # AIM Bot Webhook 与上传会话
 │   ├── cli/                   # cobra 命令
-│   ├── config/                # 配置加载（viper）
-│   ├── chunker/               # 文本切分
+│   ├── config/                # 配置加载（viper + .env）
+│   ├── chunker/               # 文本切分（保留 Markdown 标题路径）
 │   ├── domain/
 │   │   ├── ingest/            # 文档摄入编排
-│   │   ├── retrieval/         # RAG 检索
+│   │   ├── retrieval/         # RAG 混合检索
 │   │   └── knowledge/         # 知识 CRUD
-│   ├── embedding/             # 向量化（OpenAI/Ollama）
+│   ├── embedding/             # 向量化（OpenAI/Ollama/火山方舟）
 │   ├── llm/                   # LLM 调用（OpenAI/Ollama）
 │   ├── parser/                # 文档解析 → Markdown
-│   └── store/                 # pgvector 存储
+│   └── store/                 # pgvector 存储与迁移
 ├── .env.example
 ├── .env
 └── go.mod

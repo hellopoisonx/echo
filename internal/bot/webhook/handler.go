@@ -287,7 +287,7 @@ func (h *Handler) handleAttachment(ctx context.Context, sess *UploadSession, eve
 		return fmt.Errorf("create temp dir: %w", err)
 	}
 
-	tmpPath, err := h.downloadAttachment(ctx, fileID, tmpDir, originalName)
+	tmpPath, contentType, err := h.downloadAttachment(ctx, fileID, tmpDir, originalName)
 	if err != nil {
 		_ = os.RemoveAll(tmpDir)
 		return fmt.Errorf("download aim attachment: %w", err)
@@ -298,8 +298,6 @@ func (h *Handler) handleAttachment(ctx context.Context, sess *UploadSession, eve
 		_ = os.RemoveAll(tmpDir)
 		return fmt.Errorf("checksum attachment: %w", err)
 	}
-
-	contentType := detectContentType(filepath.Ext(tmpPath))
 	ref, err := h.blobStore.Put(ctx, blob.PutRequest{
 		TenantID:     tenantID,
 		LocalPath:    tmpPath,
@@ -481,14 +479,14 @@ func (h *Handler) cancelSession(ctx context.Context, senderID, conversationID st
 	return h.sendText(ctx, conversationID, "已取消本次上传会话。")
 }
 
-func (h *Handler) downloadAttachment(ctx context.Context, fileID, destDir, originalName string) (string, error) {
+func (h *Handler) downloadAttachment(ctx context.Context, fileID, destDir, originalName string) (string, string, error) {
 	if h.bot == nil {
-		return "", fmt.Errorf("aim bot client is nil")
+		return "", "", fmt.Errorf("aim bot client is nil")
 	}
 
 	auth, err := h.bot.DownloadAttachment(ctx, fileID)
 	if err != nil {
-		return "", fmt.Errorf("authorize attachment download: %w", err)
+		return "", "", fmt.Errorf("authorize attachment download: %w", err)
 	}
 	return saveDownload(ctx, auth, destDir, originalName, fileID)
 }
@@ -499,22 +497,21 @@ func saveDownload(
 	destDir string,
 	originalName string,
 	fileID string,
-) (string, error) {
+) (path string, contentType string, err error) {
 	name := safeFileName(originalName)
 	if name == "" {
 		name = fileID
 	}
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
-		return "", fmt.Errorf("create attachment download dir: %w", err)
+		return "", "", fmt.Errorf("create attachment download dir: %w", err)
 	}
-	path := filepath.Join(destDir, name)
 
 	downloadCtx, cancel := context.WithTimeout(ctx, attachmentDownloadTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, auth.URL, nil)
 	if err != nil {
-		return "", fmt.Errorf("create attachment download request: %w", err)
+		return "", "", fmt.Errorf("create attachment download request: %w", err)
 	}
 	for k, v := range auth.Headers {
 		req.Header.Set(k, v)
@@ -522,32 +519,53 @@ func saveDownload(
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("download attachment: %w", err)
+		return "", "", fmt.Errorf("download attachment: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return "", fmt.Errorf(
+		return "", "", fmt.Errorf(
 			"download attachment: status=%d body=%s",
 			resp.StatusCode,
 			strings.TrimSpace(string(body)),
 		)
 	}
 
-	out, err := os.Create(path)
+	// 从 HTTP 响应头获取 Content-Type
+	respCT := cleanContentType(resp.Header.Get("Content-Type"))
+
+	// Content-Disposition 可能包含更准确的文件名
+	if cd := resp.Header.Get("Content-Disposition"); cd != "" {
+		if fn := extractFilenameFromCD(cd); fn != "" {
+			if safe := safeFileName(fn); safe != "" {
+				name = safe
+			}
+		}
+	}
+
+	// 如果文件名没有扩展名，从 Content-Type 推断并追加
+	if filepath.Ext(name) == "" && respCT != "" {
+		if exts, _ := mime.ExtensionsByType(respCT); len(exts) > 0 {
+			name += exts[0]
+		}
+	}
+
+	filePath := filepath.Join(destDir, name)
+
+	out, err := os.Create(filePath)
 	if err != nil {
-		return "", fmt.Errorf("create attachment file: %w", err)
+		return "", "", fmt.Errorf("create attachment file: %w", err)
 	}
 	if _, err := io.Copy(out, resp.Body); err != nil {
 		_ = out.Close()
-		return "", fmt.Errorf("write attachment file: %w", err)
+		return "", "", fmt.Errorf("write attachment file: %w", err)
 	}
 	if err := out.Close(); err != nil {
-		return "", fmt.Errorf("close attachment file: %w", err)
+		return "", "", fmt.Errorf("close attachment file: %w", err)
 	}
 
-	return path, nil
+	return filePath, respCT, nil
 }
 
 func validateWebhookEvent(event botsdk.WebhookEvent) error {
@@ -656,6 +674,37 @@ func detectContentType(ext string) string {
 		return ct
 	}
 	return "application/octet-stream"
+}
+
+// cleanContentType 清理 Content-Type 值，去除 charset 等参数。
+func cleanContentType(ct string) string {
+	if idx := strings.IndexByte(ct, ';'); idx >= 0 {
+		return strings.TrimSpace(ct[:idx])
+	}
+	return strings.TrimSpace(ct)
+}
+
+// extractFilenameFromCD 从 Content-Disposition 头提取 filename 参数。
+// 支持 RFC 5987 (filename*=) 和标准格式 (filename=)。
+func extractFilenameFromCD(cd string) string {
+	for _, part := range strings.Split(cd, ";") {
+		part = strings.TrimSpace(part)
+		// 优先处理 filename*= (RFC 5987)
+		if strings.HasPrefix(part, "filename*=") {
+			val := strings.TrimPrefix(part, "filename*=")
+			// 去掉 charset'lang' 前缀，如 UTF-8''%E6%96%87%E4%BB%B6.pdf
+			if idx := strings.Index(val, "'"); idx >= 0 {
+				if idx2 := strings.Index(val[idx+1:], "'"); idx2 >= 0 {
+					val = val[idx+1+idx2+1:]
+				}
+			}
+			return strings.Trim(val, `"`)
+		}
+		if strings.HasPrefix(part, "filename=") {
+			return strings.Trim(strings.TrimPrefix(part, "filename="), `"`)
+		}
+	}
+	return ""
 }
 
 func fileChecksum(path string) (string, error) {

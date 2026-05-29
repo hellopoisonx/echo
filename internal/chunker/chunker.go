@@ -7,8 +7,9 @@ import (
 
 // Chunk 表示一个文本块
 type Chunk struct {
-	Index   int    `json:"index"`
-	Content string `json:"content"`
+	Index       int      `json:"index"`
+	Content     string   `json:"content"`
+	HeadingPath []string `json:"heading_path"` // 当前块所属的 Markdown 标题路径
 }
 
 // Chunker 文本切分器
@@ -36,9 +37,11 @@ func (c *Chunker) Chunk(text string) []*Chunk {
 		return nil
 	}
 
-	// 如果文本小于块大小，直接返回
+	paragraphs := splitParagraphsWithHeadings(text)
+
+	// 如果文本小于块大小，直接返回，同时保留标题路径。
 	if utf8.RuneCountInString(text) <= c.size {
-		return []*Chunk{{Index: 0, Content: text}}
+		return []*Chunk{{Index: 0, Content: text, HeadingPath: lastHeadingPath(paragraphs)}}
 	}
 
 	var chunks []*Chunk
@@ -46,11 +49,10 @@ func (c *Chunker) Chunk(text string) []*Chunk {
 	currentLen := 0
 	idx := 0
 
-	// 按段落分割
-	paragraphs := splitParagraphs(text)
+	currentHeadings := []string{}
 
 	for _, para := range paragraphs {
-		paraLen := utf8.RuneCountInString(para)
+		paraLen := utf8.RuneCountInString(para.Content)
 
 		// 当前段落能直接加入当前块
 		if currentLen+paraLen <= c.size {
@@ -58,14 +60,17 @@ func (c *Chunker) Chunk(text string) []*Chunk {
 				current.WriteString("\n\n")
 				currentLen += 2
 			}
-			current.WriteString(para)
+			current.WriteString(para.Content)
 			currentLen += paraLen
+			if len(para.HeadingPath) > 0 {
+				currentHeadings = para.HeadingPath
+			}
 			continue
 		}
 
 		// 当前块非空，先保存
 		if currentLen > 0 {
-			chunks = append(chunks, &Chunk{Index: idx, Content: current.String()})
+			chunks = append(chunks, &Chunk{Index: idx, Content: current.String(), HeadingPath: copyStringSlice(currentHeadings)})
 			idx++
 
 			// 保留重叠部分
@@ -77,12 +82,12 @@ func (c *Chunker) Chunk(text string) []*Chunk {
 
 		// 段落本身超过块大小，按句子切分
 		if paraLen > c.size {
-			sentences := splitSentences(para)
+			sentences := splitSentences(para.Content)
 			for _, sent := range sentences {
 				sentLen := utf8.RuneCountInString(sent)
 
 				if currentLen+sentLen > c.size && currentLen > 0 {
-					chunks = append(chunks, &Chunk{Index: idx, Content: current.String()})
+					chunks = append(chunks, &Chunk{Index: idx, Content: current.String(), HeadingPath: copyStringSlice(currentHeadings)})
 					idx++
 
 					overlapText := getOverlap(current.String(), c.overlap)
@@ -97,6 +102,9 @@ func (c *Chunker) Chunk(text string) []*Chunk {
 				}
 				current.WriteString(sent)
 				currentLen += sentLen
+				if len(para.HeadingPath) > 0 {
+					currentHeadings = para.HeadingPath
+				}
 			}
 			continue
 		}
@@ -106,28 +114,49 @@ func (c *Chunker) Chunk(text string) []*Chunk {
 			current.WriteString("\n\n")
 			currentLen += 2
 		}
-		current.WriteString(para)
+		current.WriteString(para.Content)
 		currentLen += paraLen
+		if len(para.HeadingPath) > 0 {
+			currentHeadings = para.HeadingPath
+		}
 	}
 
 	// 保存最后一个块
 	if currentLen > 0 {
-		chunks = append(chunks, &Chunk{Index: idx, Content: current.String()})
+		chunks = append(chunks, &Chunk{Index: idx, Content: current.String(), HeadingPath: copyStringSlice(currentHeadings)})
 	}
 
 	return chunks
 }
 
-// splitParagraphs 按空行分割段落
-func splitParagraphs(text string) []string {
-	var paragraphs []string
+type paragraph struct {
+	Content     string
+	HeadingPath []string
+}
+
+// splitParagraphsWithHeadings 按空行分割段落，并记录每段所在的 Markdown 标题路径。
+func splitParagraphsWithHeadings(text string) []paragraph {
+	var paragraphs []paragraph
 	parts := strings.Split(text, "\n\n")
+	headings := make([]string, 0, 6)
 
 	for _, p := range parts {
 		p = strings.TrimSpace(p)
-		if p != "" {
-			paragraphs = append(paragraphs, p)
+		if p == "" {
+			continue
 		}
+
+		if level, title, ok := markdownHeading(p); ok {
+			if level > len(headings) {
+				level = len(headings) + 1
+			}
+			headings = append(headings[:level-1], title)
+		}
+
+		paragraphs = append(paragraphs, paragraph{
+			Content:     p,
+			HeadingPath: copyStringSlice(headings),
+		})
 	}
 	return paragraphs
 }
@@ -165,4 +194,42 @@ func getOverlap(text string, overlapLen int) string {
 		return text
 	}
 	return string(runes[len(runes)-overlapLen:])
+}
+
+func markdownHeading(paragraph string) (level int, title string, ok bool) {
+	line := strings.TrimSpace(strings.SplitN(paragraph, "\n", 2)[0])
+	if !strings.HasPrefix(line, "#") {
+		return 0, "", false
+	}
+
+	for level < len(line) && line[level] == '#' {
+		level++
+	}
+	if level == 0 || level > 6 || level >= len(line) || line[level] != ' ' {
+		return 0, "", false
+	}
+
+	title = strings.TrimSpace(line[level:])
+	if title == "" {
+		return 0, "", false
+	}
+	return level, title, true
+}
+
+func lastHeadingPath(paragraphs []paragraph) []string {
+	for i := len(paragraphs) - 1; i >= 0; i-- {
+		if len(paragraphs[i].HeadingPath) > 0 {
+			return copyStringSlice(paragraphs[i].HeadingPath)
+		}
+	}
+	return nil
+}
+
+func copyStringSlice(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]string, len(in))
+	copy(out, in)
+	return out
 }

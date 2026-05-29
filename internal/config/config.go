@@ -1,7 +1,9 @@
 package config
 
 import (
+	"bufio"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/spf13/viper"
@@ -104,6 +106,9 @@ type BotUploadConfig struct {
 }
 
 func Load(configPath string) (*Config, error) {
+	// 先从 .env 文件加载环境变量（已有的系统环境变量不覆盖）
+	_ = loadEnvFile(".env")
+
 	v := viper.New()
 
 	// 所有配置来自环境变量（ECHO_ 前缀）
@@ -188,4 +193,69 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("bot.webhook.url", "")
 	v.SetDefault("bot.rag.top_k", 5)
 	v.SetDefault("bot.upload.session_ttl_minutes", 30)
+}
+
+// loadEnvFile 解析 .env 格式文件，将键值对写入 os.Environ。
+// 已有的系统环境变量不会被覆盖。
+func loadEnvFile(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		// 跳过空行和注释
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.SplitN(line, "=", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		key := strings.TrimSpace(parts[0])
+		value := strings.TrimSpace(parts[1])
+		// 环境变量已有值时，优先保留系统环境变量（不覆盖）
+		if _, exists := os.LookupEnv(key); !exists && key != "" && value != "" {
+			os.Setenv(key, value)
+		}
+	}
+	return scanner.Err()
+}
+
+// UpdateEnvValue 更新 .env 文件中指定 key 的值，不存在则追加。
+func UpdateEnvValue(path, key, value string) error {
+	content, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+
+	lines := strings.Split(string(content), "\n")
+	prefix := key + "="
+	found := false
+
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, prefix) {
+			lines[i] = key + "=" + value
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		// 去掉末尾空白行后追加
+		for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+			lines = lines[:len(lines)-1]
+		}
+		lines = append(lines, key+"="+value, "")
+	}
+
+	output := strings.Join(lines, "\n")
+	return os.WriteFile(path, []byte(output), 0600)
 }

@@ -23,7 +23,7 @@ type App struct {
 }
 
 var (
-	app     *App
+	app *App
 )
 
 // InitApp 使用配置初始化 Echo 应用上下文，供 CLI 与 serve 命令共用。

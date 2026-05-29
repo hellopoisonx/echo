@@ -18,9 +18,9 @@ services:
       # --- 数据库 ---
       ECHO_DATABASE_HOST: ${ECHO_DATABASE_HOST:-pgvector-postgres}
       ECHO_DATABASE_PORT: 5432
-      ECHO_DATABASE_USER: user
-      ECHO_DATABASE_PASSWORD: password
-      ECHO_DATABASE_DBNAME: echo
+      ECHO_DATABASE_USER: ${ECHO_DATABASE_USER:-user}
+      ECHO_DATABASE_PASSWORD: ${ECHO_DATABASE_PASSWORD:-password}
+      ECHO_DATABASE_DBNAME: ${ECHO_DATABASE_DBNAME:-echo}
       ECHO_DATABASE_SSLMODE: disable
       # --- 多租户 ---
       ECHO_TENANT_ID: ${ECHO_TENANT_ID:-1}
@@ -110,8 +110,8 @@ services:
     container_name: seaweedfs
     restart: unless-stopped
     ports:
-      - "28888:8888"   # filer HTTP
-      - "18333:8333"   # volume gRPC
+      - "28888:8888" # filer HTTP
+      - "18333:8333" # volume gRPC
     command:
       - server
       - -filer

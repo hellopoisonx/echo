@@ -1,0 +1,7 @@
+.git
+.pi
+plans
+config.yaml
+echo.yaml
+*.log
+/tmp

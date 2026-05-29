@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 )
+
 // Store 定义向量存储接口
 type Store interface {
 	// Init 初始化数据库（运行迁移）
