@@ -4,7 +4,7 @@ go 1.26.3
 
 require (
 	github.com/extrame/xlsx v0.0.0-20150104084109-4a3c1f398804
-	github.com/hellopoisonx/aim v0.0.0-20260528155833-d7da70c62381
+	github.com/hellopoisonx/aim v0.0.0-20260529113856-0ae286915d01
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/ledongthuc/pdf v0.0.0-20250511090121-5959a4027728
 	github.com/sashabaranov/go-openai v1.41.2

@@ -29,7 +29,11 @@ import (
 	"github.com/hellopoisonx/echo/internal/store"
 )
 
-const attachmentDownloadTimeout = 10 * time.Minute
+const (
+	attachmentDownloadTimeout        = 10 * time.Minute
+	attachmentDownloadPermissionHint = "无法下载附件：Bot token 缺少 bot.attachment.download action，" +
+		"或 Bot 不是附件所属会话成员。请检查 AIM Bot 授权后重试。"
+)
 
 type Handler struct {
 	cfg       *config.Config
@@ -290,6 +294,9 @@ func (h *Handler) handleAttachment(ctx context.Context, sess *UploadSession, eve
 	tmpPath, contentType, err := h.downloadAttachment(ctx, fileID, tmpDir, originalName)
 	if err != nil {
 		_ = os.RemoveAll(tmpDir)
+		if isAttachmentDownloadPermissionError(err) {
+			return h.sendText(ctx, event.ConversationID, attachmentDownloadPermissionHint)
+		}
 		return fmt.Errorf("download aim attachment: %w", err)
 	}
 
@@ -489,6 +496,14 @@ func (h *Handler) downloadAttachment(ctx context.Context, fileID, destDir, origi
 		return "", "", fmt.Errorf("authorize attachment download: %w", err)
 	}
 	return saveDownload(ctx, auth, destDir, originalName, fileID)
+}
+
+func isAttachmentDownloadPermissionError(err error) bool {
+	apiErr, ok := botsdk.AsAPIError(err)
+	if !ok {
+		return false
+	}
+	return apiErr.Code == 40310 || apiErr.StatusCode == http.StatusForbidden
 }
 
 func saveDownload(

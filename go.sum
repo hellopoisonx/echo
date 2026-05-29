@@ -12,8 +12,8 @@ github.com/go-viper/mapstructure/v2 v2.4.0 h1:EBsztssimR/CONLSZZ04E8qAkxNYq4Qp9L
 github.com/go-viper/mapstructure/v2 v2.4.0/go.mod h1:oJDH3BJKyqBA2TXFhDsKDGDTlndYOZ6rGS0BRZIxGhM=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
-github.com/hellopoisonx/aim v0.0.0-20260528155833-d7da70c62381 h1:2nTSkdFgorZ4ESCQ8BtHBGUrW+LsNnJF6tEsMA3atas=
-github.com/hellopoisonx/aim v0.0.0-20260528155833-d7da70c62381/go.mod h1:xBXQ7mAfCSR1xJ9MHr69GlWrz8dxsOikGH2aIswDILU=
+github.com/hellopoisonx/aim v0.0.0-20260529113856-0ae286915d01 h1:aPCF4DAhZismcLmCL5gSBVDkaJt9fNy+q4WlabgN25U=
+github.com/hellopoisonx/aim v0.0.0-20260529113856-0ae286915d01/go.mod h1:xBXQ7mAfCSR1xJ9MHr69GlWrz8dxsOikGH2aIswDILU=
 github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
 github.com/jackc/pgpassfile v1.0.0 h1:/6Hmqy13Ss2zCq62VdNG8tM1wchn8zjSGOBJ6icpsIM=

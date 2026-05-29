@@ -153,6 +153,11 @@ echo serve
 
 AIM webhook 配置到：`https://your-domain.example/aim/webhook`。本地联调可用 ngrok 暴露 `:9000`。
 
+Bot token 至少需要包含以下 AIM action：
+- `bot.message.send`：发送问答、上传状态与错误提示。
+- `bot.attachment.download`：下载用户通过 AIM 发送的附件（附件导入必需）。
+- `bot.webhook.write`、`bot.webhook.subscribe.message_created`：启动时自动注册/轮换 webhook。
+
 文件上传状态机：
 
 1. 用户发送一个或多个附件。Echo 下载附件并先保存到 SeaweedFS，回复“继续上传或发送完成上传”。
